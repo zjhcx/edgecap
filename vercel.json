@@ -7,10 +7,7 @@
   "functions": {
     "api/server.js": {
       "maxDuration": 300,
-      "includeFiles": [
-        "ui/**",
-        "vendor/core/src/**"
-      ]
+      "includeFiles": "{ui/**,vendor/core/src/**}"
     }
   },
   "rewrites": [
