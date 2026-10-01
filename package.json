@@ -1,0 +1,23 @@
+{
+  "name": "cap-vercel-neon",
+  "version": "3.1.14",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch api/server.js",
+    "start": "bun api/server.js",
+    "build": "bun scripts/build.js",
+    "db:migrate": "bun scripts/migrate.js",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@elysiajs/cors": "1.4.1",
+    "@elysiajs/swagger": "1.3.1",
+    "@neondatabase/serverless": "1.0.2",
+    "@vercel/functions": "^3.0.0",
+    "capjs-core": "file:vendor/core",
+    "elysia": "1.4.28",
+    "maxmind": "5.0.6"
+  },
+  "devDependencies": { "@electric-sql/pglite": "^0.3.14", "bun-types": "^1.3.12" }
+}

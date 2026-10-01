@@ -1,0 +1,11 @@
+import { PGlite } from '@electric-sql/pglite';
+import { readFile } from 'node:fs/promises';
+process.env.NODE_ENV = 'test';
+process.env.ADMIN_KEY = 'integration-admin-key-32-characters';
+process.env.ENABLE_ASSETS_SERVER = 'false';
+process.env.HIDE_RATELIMIT_IP_WARNING = 'true';
+const pg = new PGlite();
+await pg.exec(await readFile(new URL('../migrations/001_storage.sql', import.meta.url), 'utf8'));
+const { setQueryForTests } = await import('../src/db.js');
+setQueryForTests(async (text, params) => (await pg.query(text, params)).rows);
+export { pg };
