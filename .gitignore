@@ -5,3 +5,18 @@ node_modules/
 .vercel/
 dist/
 coverage/
+
+# Local credentials and agent state
+.aws/
+.codex/
+.agents/
+.agent-browser/
+auth.json
+credentials.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+id_rsa
+id_ed25519
