@@ -284,37 +284,45 @@
       document.querySelector("button[type=submit]").disabled = true;
 
       const loginUrl = new URL("auth/login", document.baseURI).toString();
-      const { success, session_token, hashed_token, expires } = await (
-        await fetch(loginUrl, {
+      const errorElement = document.querySelector("p.err");
+      errorElement.style.display = "none";
+      try {
+        const response = await fetch(loginUrl, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            admin_key,
-          }),
-        })
-      ).json();
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ admin_key }),
+        });
+        const data = await response.json().catch(() => ({}));
+        const { success, session_token, hashed_token, expires } = data;
+        if (response.ok && success && session_token) {
+          localStorage.setItem("cap_auth", JSON.stringify({
+            token: session_token, expires, hash: hashed_token,
+          }));
+          location.reload();
+          return;
+        }
 
-      if (success && session_token) {
-        localStorage.setItem(
-          "cap_auth",
-          JSON.stringify({
-            token: session_token,
-            expires,
-            hash: hashed_token,
-          }),
-        );
-
-        document.querySelector("p.err").style.display = "none";
-        location.reload();
-        return;
+        if (response.status === 401) {
+          errorElement.innerText = "Incorrect admin key";
+          document.querySelector("input[name=password]").value = "";
+        } else if (response.status === 503) {
+          const messages = {
+            DATABASE_NOT_CONFIGURED: "Neon is not configured. Set DATABASE_URL and redeploy.",
+            DATABASE_NOT_INITIALIZED: "Database is not initialized. Run bun run db:migrate against this deployment database.",
+          };
+          errorElement.innerText = messages[data.code] ||
+            "Storage unavailable (503). Check the Neon connection and Vercel runtime logs.";
+        } else if (response.status === 429) {
+          errorElement.innerText = "Too many login attempts. Please try again shortly.";
+        } else {
+          errorElement.innerText = `Login service error (${response.status}). Check Vercel runtime logs.`;
+        }
+      } catch {
+        errorElement.innerText = "Unable to reach the login service. Check your connection and try again.";
+      } finally {
+        document.querySelector("button[type=submit]").disabled = false;
       }
-
-      document.querySelector("button[type=submit]").disabled = false;
-      document.querySelector("p.err").style.display = "block";
-      document.querySelector("p.err").innerText = "Incorrect admin key";
-      document.querySelector("input[name=password]").value = "";
+      errorElement.style.display = "block";
     });
 
     document.querySelector(".showhide-password").addEventListener("click", () => {

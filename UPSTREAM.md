@@ -6,7 +6,7 @@
 - Core version: 0.1.3
 - License: Apache-2.0, retained in LICENSE and vendor/core/LICENSE
 
-`ui/` is an unchanged copy of upstream `standalone/public/`.
+`ui/` is based on upstream `standalone/public/`. The login page retains the original layout and distinguishes invalid passwords from service/database errors.
 `vendor/core/` retains upstream challenge implementations and tests unchanged.
 `src/` originates from upstream `standalone/src/`.
 

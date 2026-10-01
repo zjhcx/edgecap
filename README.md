@@ -1,6 +1,6 @@
 # Cap on Vercel + Neon
 
-Cap Standalone **3.1.14** 的 Vercel 适配版，默认直接提供原版登录页、管理后台和分享页面。保留官方 `capjs-core` **0.1.3**，支持 SHA-256 PoW、RSW、HashWX 和 instrumentation。所有持久状态存储于 Neon PostgreSQL，无需 Redis。
+Cap Standalone **3.1.14** 的 Vercel 适配版，默认提供原版布局的登录页、管理后台和分享页面。登录页增加服务故障提示。保留官方 `capjs-core` **0.1.3**，支持 SHA-256 PoW、RSW、HashWX 和 instrumentation。所有持久状态存储于 Neon PostgreSQL，无需 Redis。
 
 基于官方提交 [`ba093cd`](https://github.com/tiagozip/cap/tree/ba093cdaf371b19368845f1658a065d81ce3bad2)。兼容范围是该版本的 HTTP API 和前端，不表示兼容未来新增接口或旧版本数据库文件。
 
@@ -85,7 +85,7 @@ if (!result.success) throw new Error('CAPTCHA verification failed');
 - 站点配置和封禁规则直接读取 Neon；全局设置按请求刷新。CORS 来源判断先读取数据库，再交给原版同步 CORS 插件。
 - 短统计写入在返回响应前完成；资源维护、IP 数据库下载与密钥预生成使用 Vercel `waitUntil`。
 - DB-IP/MaxMind 数据库按 512 KiB 分块持久化在 Neon，`/tmp` 只用于本实例的读取缓存。下载进度也存储于 Neon。下载仍受 Vercel 单次执行时长限制（配置为 300 秒）；大型数据库或慢速下载可能失败，可在后台查看错误。IPInfo 模式不需要数据库文件下载。
-- 原版前端文件原样存于 `ui/`，由应用按原版 `/public` 路径提供。不会在 CDN 根目录公开绕过原版页面路由的 HTML 文件。
+- 原版前端文件存于 `ui/`，登录页修正了服务故障被显示为密码错误的提示，由应用按原版 `/public` 路径提供。不会在 CDN 根目录公开绕过原版页面路由的 HTML 文件。
 
 资源服务首次访问时从 jsDelivr 拉取固定版本资源并缓存到 Neon；也可以关闭资源服务并使用官方 CDN。没有 Neon 配置时不启用任何生产内存存储回退。
 
@@ -106,3 +106,13 @@ bun test
 ## 许可和来源
 
 遵循 Cap 的 Apache-2.0 许可，保留 [LICENSE](LICENSE)。源码来源与改动说明见 [UPSTREAM.md](UPSTREAM.md)。
+
+## 登录返回 503
+
+503 是服务错误，密码不匹配返回 401。检查浏览器 Network 中 `/auth/login` 的响应：
+
+- `DATABASE_NOT_CONFIGURED`：在当前 Vercel 环境（Production 或 Preview）设置 `DATABASE_URL`，然后重新部署。
+- `DATABASE_NOT_INITIALIZED`：对该部署使用的同一个 Neon 数据库/分支执行 `bun run db:migrate`，或在 Neon SQL Editor 执行 `migrations/001_storage.sql`。修改环境变量后需要重新部署。
+- `STORAGE_UNAVAILABLE`：查看 Vercel Runtime Logs 中 `[cap] request failed` 的错误，确认连接串、SSL、数据库权限及 Neon 可用性。
+
+`/health/live` 成功只说明应用存活；检查 `/health` 才能确认数据库服务可用。不要把 `ADMIN_KEY` 或完整数据库连接串贴到公开日志或问题报告里。

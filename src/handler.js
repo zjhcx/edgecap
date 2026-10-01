@@ -5,6 +5,7 @@ import { loadIPDB } from './ipdb.js';
 import { updateCache } from './assets.js';
 import { cleanupExpired } from './db.js';
 import { maintenance, withBackground } from './background.js';
+import { storageErrorResponse } from './storage-error.js';
 
 let lastCleanup = 0;
 
@@ -26,6 +27,6 @@ export async function handle(request) {
     return await withBackground(() => app.handle(request));
   } catch (error) {
     console.error('[cap] request failed:', error.message);
-    return Response.json({ success: false, error: 'Storage unavailable' }, { status: 503 });
+    return Response.json(storageErrorResponse(error), { status: 503 });
   }
 }
