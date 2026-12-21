@@ -1,8 +1,8 @@
 # Cap on Vercel + Neon
 
-Cap Standalone **3.1.14** 的 Vercel 适配版，默认提供原版布局的登录页、管理后台和分享页面。登录页增加服务故障提示。保留官方 `capjs-core` **0.1.3**，支持 SHA-256 PoW、RSW、HashWX 和 instrumentation。所有持久状态存储于 Neon PostgreSQL，无需 Redis。
+Cap Standalone **3.1.14** 的 Vercel 适配版，已同步最新版 **capd 4.1.5** 核心能力（`capjs-core` **0.1.26**、`@cap.js/widget` **0.1.69**），包括浮动模式（Floating mode）、行为评分（`behavior` / `requireInteraction`）、自动交互检测、Action 绑定、无 WASM 的 SHA-256 回退（`?wasm=0`）、`siteverify` Header 模式及 Envoy `ext_authz` 路径支持。所有持久状态存储于 Neon PostgreSQL，无需 Redis。
 
-基于官方提交 [`ba093cd`](https://github.com/tiagozip/cap/tree/ba093cdaf371b19368845f1658a065d81ce3bad2)。兼容范围是该版本的 HTTP API 和前端，不表示兼容未来新增接口或旧版本数据库文件。
+基于官方提交 [`ba093cd`](https://github.com/tiagozip/cap/tree/ba093cdaf371b19368845f1658a065d81ce3bad2)，并同步了 [`8d4da05`](https://github.com/tiagozip/cap/tree/8d4da05)（`capd@4.1.5`）的协议与核心引擎特性。
 
 ## 部署到 Vercel
 
@@ -14,8 +14,8 @@ Cap Standalone **3.1.14** 的 Vercel 适配版，默认提供原版布局的登�
    | `DATABASE_URL` | Neon PostgreSQL 连接串，包含 `sslmode=require` |
    | `ADMIN_KEY` | 管理后台密码，建议用 `openssl rand -hex 32` 生成 |
    | `RATELIMIT_IP_HEADER` | `x-vercel-forwarded-for` |
-   | `ENABLE_ASSETS_SERVER` | `true`，启用原版 widget/WASM 资源接口 |
-   | `WIDGET_VERSION` | `0.1.58` |
+   | `ENABLE_ASSETS_SERVER` | `true`，启用原版 widget/floating/WASM 资源接口 |
+   | `WIDGET_VERSION` | `0.1.69` |
    | `WASM_VERSION` | `0.0.8` |
 
 3. 在本地安装 Bun，复制 `.env.example` 为 `.env.local`，填入相同的数据库连接串和管理员密码，然后初始化数据库：
@@ -46,18 +46,42 @@ Cap Standalone **3.1.14** 的 Vercel 适配版，默认提供原版布局的登�
 </script>
 ```
 
+### 浮动模式（Floating mode）
+
+启用 `ENABLE_ASSETS_SERVER=true` 后，可通过 `/assets/floating.js` 加载浮动模式脚本，点击按钮时才在按钮旁弹出验证组件，完成后自动再次触发按钮：
+
+```html
+<script src="https://YOUR-APP.vercel.app/assets/widget.js"></script>
+<script src="https://YOUR-APP.vercel.app/assets/floating.js"></script>
+<form action="/submit" method="POST">
+  <cap-widget id="cap" data-cap-api-endpoint="https://YOUR-APP.vercel.app/YOUR_SITE_KEY/"></cap-widget>
+  <button
+    type="submit"
+    data-cap-floating="#cap"
+    data-cap-floating-position="top"
+    data-cap-floating-offset="8"
+  >Submit</button>
+</form>
+```
+
+> 使用浮动模式或隐形模式（Invisible mode）时，请在站点设置中保持 **Require a click or key press**（`requireInteraction`）关闭（默认已关闭），避免自动求解被判定为 `behavior_no_interaction`。
+
 自己的后端验证（secret key 不得放入前端）：
 
 ```js
 const result = await fetch('https://YOUR-APP.vercel.app/siteverify', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ secret: process.env.CAP_SECRET_KEY, response: token }),
+  body: JSON.stringify({
+    secret: process.env.CAP_SECRET_KEY,
+    response: token,
+    action: 'login', // 可选：与 data-cap-action 或 ?action=login 匹配
+  }),
 }).then(response => response.json());
 if (!result.success) throw new Error('CAPTCHA verification failed');
 ```
 
-同时支持 `POST /:siteKey/siteverify` 和 `application/x-www-form-urlencoded`。验证令牌只允许成功消费一次。
+同时支持 `POST /:siteKey/siteverify`、`GET /siteverify`、`GET /:siteKey/siteverify`、Envoy `ext_authz` 通配路径（`/siteverify/*`、`/:siteKey/siteverify/*`）及 Header 模式（`x-cap-secret`、`x-cap-token`、`x-cap-action`）。同时兼容 `application/x-www-form-urlencoded`。验证令牌只允许成功消费一次。
 
 ## API 与前端
 

@@ -24,7 +24,7 @@ export const updateCache = async () => {
   const updateInterval = 1000 * 60 * 60 * 24; // 1 day
   const intervalExceeded = currentTime - lastUpdate > updateInterval;
 
-  const WIDGET_VERSION = process.env.WIDGET_VERSION || "0.1.58";
+  const WIDGET_VERSION = process.env.WIDGET_VERSION || "0.1.69";
   const WASM_VERSION = process.env.WASM_VERSION || "0.0.8";
 
   if (!cacheConfig.versions) cacheConfig.versions = {};
@@ -104,7 +104,7 @@ export const assetsServer = new Elysia({
       set.status = 404;
       return "Asset server is disabled. Set ENABLE_ASSETS_SERVER=true to enable it.";
     }
-    set.headers["Cache-Control"] = "max-age=31536000, immutable";
+    set.headers["Cache-Control"] = "public, max-age=3600";
   })
   .get("/widget.js", async ({ set }) => {
     set.headers["Content-Type"] = "text/javascript";

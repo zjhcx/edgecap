@@ -22,7 +22,7 @@ const challenge = await generateChallenge(SECRET, {
   scope: "signup",        // optional
   instrumentation: true,  // optional
 });
-// → { challenge: { c, s, d }, token, expires, instrumentation? }
+// → { token, format: 2, challenges, expires }
 
 // 2) Server route: validate the redeemed challenge
 const result = await validateChallenge(SECRET, {
@@ -43,17 +43,24 @@ if (result.success) {
 
 ## API
 
-### `generateChallenge(secret, opts?) → { challenge, token, expires, instrumentation? }`
+### `generateChallenge(secret, opts?) → { token, format: 2, challenges, expires }`
+
+Issues HashWX proof of work by default. HashWX needs widget 0.1.58 or later.
 
 - `secret` — string or Buffer ≥16 bytes. Master HMAC key.
-- `opts.challengeCount` — default `50`
-- `opts.challengeSize` — default `32`
-- `opts.challengeDifficulty` — default `4`
+- `opts.format` — `2` by default. `1` issues SHA-256 proof of work and returns `{ challenge, token, expires, instrumentation? }`
+- `opts.protocols` — format-2 protocols, default `["hashwx"]` plus `"instrumentation"` when instrumentation or behavior is on
+- `opts.challengeCount` — format 1, default `50`. Passing it, `challengeSize` or `challengeDifficulty` without `format` picks format 1
+- `opts.challengeSize` — format 1, default `32`
+- `opts.challengeDifficulty` — format 1, default `4`
 - `opts.expiresMs` — default `600000` (10 min)
 - `opts.scope` — optional string bound to the challenge
 - `opts.extra` — optional object embedded in the JWT payload
 - `opts.instrumentation` — `true` or `{ blockAutomatedBrowsers, obfuscationLevel }`
 - `opts.instrumentationGenerator` — optional custom generator (escape hatch for offloading to a worker pool)
+- `opts.behavior` is `true` or a policy object. It turns instrumentation on even when `opts.instrumentation` is off, because the trace is collected and bound by the script.
+
+A custom generator should return what `generateInstrumentation(opts)` returns, including `binding`. A generator that returns `expectedVals` without a `binding` only has its state checked, so the server ignores any collected data and a challenge that asks for behavior fails with `behavior_missing`. If the result has neither, `generateChallenge` throws, so a generator written for 0.1.6 that copies `expectedVals` from `generateInstrumentation` fails when it issues a challenge instead of on every redeem. Return the whole result, or copy `binding` as well.
 
 The `token` is a signed JWT containing the challenge config; `expires` is when it expires; `instrumentation` is the deflate+base64 client-side script (if requested).
 
@@ -62,7 +69,7 @@ The `token` is a signed JWT containing the challenge config; `expires` is when i
 `body`:
 - `token` — challenge token from `generateChallenge`
 - `solutions` — number array (length = `challenge.c`)
-- `instr` — instrumentation result (if enabled)
+- `instr` — instrumentation result (if enabled), exactly `{ i, state, d }`. `d` is the canonical JSON of everything the script collected, and the script folds a seeded hash of `d` into `state`, so editing `d` breaks the state check. The server reads nothing about the browser from outside `d`.
 - `instr_blocked`, `instr_timeout` — flags from the widget
 
 `opts`:
@@ -123,7 +130,7 @@ Run `bun test/benchmark.js` to reproduce.
 
 ## Migrating from `@cap.js/server`
 
-Unlike Cap's old server library, `capjs-core` does not include a token store. For most users we recommend [Cap Standalone](https://trycap.dev/guide/standalone/) (Docker, batteries included), but if you can't run Docker:
+Unlike Cap's old server library, `capjs-core` does not include a token store. For most users we recommend running [capd](https://trycap.dev/guide/capd/) (Docker, batteries included), but if you can't run Docker:
 
 | `@cap.js/server` | `capjs-core` |
 | --- | --- |

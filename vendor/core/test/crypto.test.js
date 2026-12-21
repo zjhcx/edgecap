@@ -21,11 +21,21 @@ describe("jwtSign / jwtVerify", () => {
 
   test("returns null for invalid signature", () => {
     const token = jwtSign({ a: 1 }, SECRET);
-    expect(jwtVerify(token, "woof-woof-woof-woof-dont-use-in-prod-woof-woof-woof-woof")).toBeNull();
+    expect(
+      jwtVerify(
+        token,
+        "woof-woof-woof-woof-dont-use-in-prod-woof-woof-woof-woof",
+      ),
+    ).toBeNull();
   });
 
   test("returns null for malformed token", () => {
     expect(jwtVerify("", SECRET)).toBeNull();
+    const signed = jwtSign({ n: "x" }, SECRET);
+    expect(jwtVerify(`${signed}!$~abc`, SECRET)).toBeNull();
+    expect(jwtVerify(`${signed}AAAA`, SECRET)).toBeNull();
+    expect(jwtVerify(`${signed}=`, SECRET)).toBeNull();
+    expect(jwtVerify(signed, SECRET)).toEqual({ n: "x" });
     expect(jwtVerify(null, SECRET)).toBeNull();
     expect(jwtVerify(undefined, SECRET)).toBeNull();
     expect(jwtVerify("a.b", SECRET)).toBeNull();

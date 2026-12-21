@@ -62,7 +62,7 @@ export const app = new Elysia({
         ],
         info: {
           title: "Cap Standalone",
-          version: "3.0.1",
+          version: "4.1.5",
           description:
             "API endpoints for Cap Standalone. Both Keys and Settings endpoints require an API key or session token.\n\n[Learn more](https://trycap.dev)",
         },
