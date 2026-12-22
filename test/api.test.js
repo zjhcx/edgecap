@@ -132,6 +132,51 @@ describe('upstream API and UI compatibility', () => {
     expect(share.status).toBe(200);
     expect((await request(`/server/keys/${siteKey}/shares`, 'GET', undefined, admin())).data).toHaveLength(1);
   });
+  test('action binding and siteverify header mode / Envoy ext_authz route', async () => {
+    await request(`/server/keys/${siteKey}/config`, 'PUT', {
+      protocol: 'sha256-pow',
+      difficulty: 1,
+      challengeCount: 2,
+      behavior: 'report',
+      requireInteraction: false,
+      detectAutomatedInteractions: true,
+      sha256Fallback: true,
+    }, admin());
+    const keyInfo = await request(`/server/keys/${siteKey}`, 'GET', undefined, admin());
+    expect(keyInfo.data.key.config.behavior).toBe('report');
+    expect(keyInfo.data.key.config.requireInteraction).toBe(false);
+    expect(keyInfo.data.key.config.detectAutomatedInteractions).toBe(true);
+    expect(keyInfo.data.key.config.sha256Fallback).toBe(true);
+
+    // Mismatched action is rejected with 403
+    const { data: ch1 } = await request(`/${siteKey}/challenge?action=checkout`, 'POST', {});
+    const { data: r1 } = await request(`/${siteKey}/redeem`, 'POST', { token: ch1.token, solutions: await solve(ch1) });
+    expect(r1.success).toBe(true);
+    const mismatch = await request('/siteverify', 'POST', { secret: secretKey, response: r1.token, action: 'login' });
+    expect(mismatch.status).toBe(403);
+    expect(mismatch.data.error).toBe('Action mismatch');
+
+    // Header mode + Envoy wildcard path succeeds and returns action
+    const { data: ch2 } = await request(`/${siteKey}/challenge?action=login`, 'POST', {});
+    const { data: r2 } = await request(`/${siteKey}/redeem`, 'POST', { token: ch2.token, solutions: await solve(ch2) });
+    expect(r2.success).toBe(true);
+    const headerRes = await request('/siteverify/envoy/path', 'GET', undefined, {
+      'x-cap-secret': secretKey,
+      'x-cap-token': r2.token,
+      'x-cap-action': 'login',
+    });
+    expect(headerRes.status).toBe(200);
+    expect(headerRes.headers.get('cache-control')).toBe('no-store');
+    expect(headerRes.data.success).toBe(true);
+    expect(headerRes.data.action).toBe('login');
+
+    // Header mode returns 403 on missing/invalid credentials
+    const headerDenied = await request('/siteverify', 'GET', undefined, {
+      'x-cap-secret': 'wrong',
+      'x-cap-token': r2.token,
+    });
+    expect(headerDenied.status).toBe(403);
+  });
   test('secret rotation and deletion', async () => {
     const rotated = await request(`/server/keys/${siteKey}/rotate-secret`, 'POST', {}, admin());
     expect(rotated.data.secretKey).not.toBe(secretKey);

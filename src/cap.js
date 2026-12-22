@@ -265,7 +265,7 @@ export const capServer = new Elysia({
 
   .post(
     "/:siteKey/challenge",
-    async ({ set, params, request, server: srv }) => {
+    async ({ set, params, query, request, server: srv }) => {
       const fields = await getKeyFields(params.siteKey);
 
       if (!fields.config) {
@@ -368,17 +368,70 @@ export const capServer = new Elysia({
         }
       }
 
+      const protocol = resolveProtocol(keyConfig);
+      const noWasm =
+        query?.wasm === "0" &&
+        keyConfig.sha256Fallback === true &&
+        keyConfig.instrumentation === true &&
+        protocol === "hashwx";
+
       const instrumentationOpts = keyConfig.instrumentation
         ? {
             blockAutomatedBrowsers: keyConfig.blockAutomatedBrowsers === true,
+            detectAutomatedInteractions:
+              keyConfig.detectAutomatedInteractions === true,
+            blockAutomatedInteractions:
+              keyConfig.blockAutomatedInteractions === true,
             obfuscationLevel: keyConfig.obfuscationLevel,
+            ...(noWasm && { noWasm }),
           }
         : false;
 
-      const protocol = resolveProtocol(keyConfig);
+      const behaviorOpts =
+        keyConfig.instrumentation &&
+        (keyConfig.behavior === "report" || keyConfig.behavior === "block")
+          ? {
+              block: keyConfig.behavior === "block",
+              ...(keyConfig.behaviorThreshold != null && {
+                threshold: keyConfig.behaviorThreshold,
+              }),
+              ...(keyConfig.behaviorStrict && { strict: true }),
+              ...(keyConfig.requireInteraction !== true && {
+                requireInteraction: false,
+              }),
+              blockAgents: keyConfig.blockAgents ?? false,
+              ...(keyConfig.allowVerifiedAgents != null && {
+                allowVerifiedAgents: keyConfig.allowVerifiedAgents === true,
+              }),
+            }
+          : false;
+
+      const action =
+        typeof query?.action === "string" &&
+        /^[\w./-]{1,64}$/.test(query.action)
+          ? query.action
+          : null;
+      const extra = {
+        ...(action && { a: action }),
+        ...(noWasm && { pf: "sha256-pow" }),
+      };
+      const hasExtra = Object.keys(extra).length > 0;
 
       let challengeOpts;
-      if (protocol === "hashwx") {
+      if (noWasm) {
+        challengeOpts = {
+          format: 2,
+          protocols: ["sha256-pow", "instrumentation"],
+          challengeCount: keyConfig.challengeCount ?? 80,
+          challengeSize: keyConfig.saltSize ?? 32,
+          challengeDifficulty: keyConfig.difficulty ?? 4,
+          expiresMs: CHALLENGE_TTL_MS,
+          scope: params.siteKey,
+          instrumentation: instrumentationOpts,
+          behavior: behaviorOpts,
+          extra,
+        };
+      } else if (protocol === "hashwx") {
         const rawD = Number(keyConfig.hashwxDifficulty) || DEFAULT_HASHWX_D;
         challengeOpts = {
           format: 2,
@@ -392,6 +445,8 @@ export const capServer = new Elysia({
           expiresMs: CHALLENGE_TTL_MS,
           scope: params.siteKey,
           instrumentation: instrumentationOpts,
+          behavior: behaviorOpts,
+          ...(hasExtra && { extra }),
         };
       } else if (protocol === "rsw") {
         let keypair = getRswKeypair();
@@ -421,6 +476,8 @@ export const capServer = new Elysia({
           expiresMs: CHALLENGE_TTL_MS,
           scope: params.siteKey,
           instrumentation: instrumentationOpts,
+          behavior: behaviorOpts,
+          ...(hasExtra && { extra }),
         };
       } else {
         challengeOpts = {
@@ -430,6 +487,8 @@ export const capServer = new Elysia({
           expiresMs: CHALLENGE_TTL_MS,
           scope: params.siteKey,
           instrumentation: instrumentationOpts,
+          behavior: behaviorOpts,
+          ...(hasExtra && { extra }),
         };
       }
 
@@ -458,6 +517,20 @@ export const capServer = new Elysia({
       set.status = 400;
       return { error: "Missing required fields" };
     }
+
+    const claims = (() => {
+      if (typeof body.token !== "string") return null;
+      const dot1 = body.token.indexOf(".");
+      const dot2 = body.token.indexOf(".", dot1 + 1);
+      if (dot1 < 0 || dot2 < 0) return null;
+      try {
+        return JSON.parse(
+          Buffer.from(body.token.slice(dot1 + 1, dot2), "base64url").toString(),
+        );
+      } catch {
+        return null;
+      }
+    })();
 
     const { jwtSecret } = await getKeyFields(params.siteKey);
     if (!jwtSecret) {
@@ -522,6 +595,12 @@ export const capServer = new Elysia({
       if (reason === "invalid_solution") {
         return failAndTrack(403, { error: "Invalid solution" });
       }
+      if (reason?.startsWith("behavior_")) {
+        return failAndTrack(403, {
+          error: "Blocked by interaction checks",
+          reason,
+        });
+      }
       if (result.instr_error) {
         if (reason === "instr_corrupted") {
           return failAndTrack(403, {
@@ -542,6 +621,13 @@ export const capServer = new Elysia({
             instr_error: true,
             error: "Blocked by instrumentation",
             reason: "automated_browser_detected",
+          });
+        }
+        if (reason === "instr_automated_interaction") {
+          return failAndTrack(403, {
+            instr_error: true,
+            error: "Blocked by instrumentation",
+            reason: "automated_interaction_detected",
           });
         }
         if (reason === "instr_timeout") {
@@ -573,9 +659,30 @@ export const capServer = new Elysia({
     const redeemToken = result.token;
     const tokenExpires = result.expires;
     const tokenTtlSecs = Math.ceil(TOKEN_TTL_MS / 1000);
+    const behavior = result.behavior;
+    const agent = behavior?.agent ?? result.agent;
+    const flags = Array.isArray(result.riskFlags) ? result.riskFlags : [];
+    const actionClaim =
+      typeof claims?.x?.a === "string" && claims.x.a ? claims.x.a : null;
+    const tokenValue =
+      actionClaim || behavior || agent?.detected || flags.length
+        ? JSON.stringify({
+            ...(actionClaim && { ac: actionClaim }),
+            e: tokenExpires,
+            ...(flags.length && { f: flags }),
+            ...(behavior && { s: behavior.score, v: behavior.verdict }),
+            ...(agent?.detected && {
+              a: {
+                name: agent.name,
+                confidence: agent.confidence,
+                verified: !!agent.verified,
+              },
+            }),
+          })
+        : String(tokenExpires);
     await db.send("SET", [
       `token:${redeemToken}`,
-      String(tokenExpires),
+      tokenValue,
       "EX",
       String(tokenTtlSecs),
     ]);

@@ -615,6 +615,54 @@ function renderKeyDetail() {
               <input type="range" id="cfgObfuscationLevel" min="1" max="10" value="${key.config.obfuscationLevel ?? 5}">
             </div>
           </div>
+          <div class="switch-field" id="sha256FallbackField" style="display:${keyProtocol === "hashwx" && key.config.instrumentation ? "flex" : "none"}">
+            <label class="switch">
+              <input type="checkbox" id="cfgSha256Fallback" ${key.config.sha256Fallback ? "checked" : ""}>
+              <span class="switch-track"></span>
+            </label>
+            <label for="cfgSha256Fallback" class="switch-label">
+              Allow SHA-256 when WebAssembly is off
+              <span class="hint">Lets visitors without WebAssembly fall back to SHA-256 PoW (requires instrumentation).</span>
+            </label>
+          </div>
+          <div class="switch-field" id="detectAutomatedInteractionsField" style="display:${key.config.instrumentation ? "flex" : "none"}">
+            <label class="switch">
+              <input type="checkbox" id="cfgDetectAutomatedInteractions" ${key.config.detectAutomatedInteractions ? "checked" : ""}>
+              <span class="switch-track"></span>
+            </label>
+            <label for="cfgDetectAutomatedInteractions" class="switch-label">
+              Detect automated interactions
+              <span class="hint">Flags synthetic clicks and keydowns in siteverify riskFlags.</span>
+            </label>
+          </div>
+          <div class="switch-field" id="blockAutomatedInteractionsField" style="display:${key.config.instrumentation && key.config.detectAutomatedInteractions ? "flex" : "none"}">
+            <label class="switch">
+              <input type="checkbox" id="cfgBlockAutomatedInteractions" ${key.config.blockAutomatedInteractions ? "checked" : ""}>
+              <span class="switch-track"></span>
+            </label>
+            <label for="cfgBlockAutomatedInteractions" class="switch-label">
+              Block automated interactions
+            </label>
+          </div>
+          <h3 class="config-section-title" style="margin-top:16px">Behavior scoring</h3>
+          <div class="edit-field" style="max-width:260px">
+            <label>Behavior mode</label>
+            <select id="cfgBehavior">
+              <option value="off" ${(key.config.behavior ?? "off") === "off" ? "selected" : ""}>Off</option>
+              <option value="report" ${key.config.behavior === "report" ? "selected" : ""}>Report only</option>
+              <option value="block" ${key.config.behavior === "block" ? "selected" : ""}>Block</option>
+            </select>
+          </div>
+          <div class="switch-field" id="requireInteractionField" style="display:${key.config.behavior && key.config.behavior !== "off" ? "flex" : "none"}">
+            <label class="switch">
+              <input type="checkbox" id="cfgRequireInteraction" ${key.config.requireInteraction ? "checked" : ""}>
+              <span class="switch-track"></span>
+            </label>
+            <label for="cfgRequireInteraction" class="switch-label">
+              Require a click or key press
+              <span class="hint">Leave off for Floating and Invisible modes, which solve automatically without pressing the widget.</span>
+            </label>
+          </div>
           <div class="config-save-row">
             <button class="save-btn" id="saveMainConfigBtn" disabled>Save</button>
           </div>
@@ -837,6 +885,11 @@ function renderKeyDetail() {
     const instrumentation = document.getElementById("cfgInstrumentation").checked;
     const obfuscationLevel = parseInt(document.getElementById("cfgObfuscationLevel").value, 10);
     const blockAutomatedBrowsers = document.getElementById("cfgBlockAutomatedBrowsers").checked;
+    const sha256Fallback = document.getElementById("cfgSha256Fallback").checked;
+    const detectAutomatedInteractions = document.getElementById("cfgDetectAutomatedInteractions").checked;
+    const blockAutomatedInteractions = document.getElementById("cfgBlockAutomatedInteractions").checked;
+    const behavior = document.getElementById("cfgBehavior").value;
+    const requireInteraction = document.getElementById("cfgRequireInteraction").checked;
     const protocol = document.getElementById("cfgChallengeProtocol").value;
     const rswT = parseInt(document.getElementById("cfgRswT").value, 10);
     const hashwxDifficulty = parseInt(document.getElementById("cfgHashwxD").value, 10);
@@ -847,6 +900,11 @@ function renderKeyDetail() {
       instrumentation !== key.config.instrumentation ||
       obfuscationLevel !== (key.config.obfuscationLevel ?? 5) ||
       blockAutomatedBrowsers !== key.config.blockAutomatedBrowsers ||
+      sha256Fallback !== (key.config.sha256Fallback ?? false) ||
+      detectAutomatedInteractions !== (key.config.detectAutomatedInteractions ?? false) ||
+      blockAutomatedInteractions !== (key.config.blockAutomatedInteractions ?? false) ||
+      behavior !== (key.config.behavior ?? "off") ||
+      requireInteraction !== (key.config.requireInteraction ?? false) ||
       protocol !== keyProtocolOf(key.config) ||
       rswT !== (key.config.rswT ?? 75000) ||
       hashwxDifficulty !== (key.config.hashwxDifficulty ?? 1000000);
@@ -961,8 +1019,19 @@ function renderKeyDetail() {
     const show = e.target.checked ? "flex" : "none";
     document.getElementById("obfuscationLevelField").style.display = show;
     document.getElementById("blockAutomatedBrowsersField").style.display = show;
+    document.getElementById("detectAutomatedInteractionsField").style.display = show;
+    const protocol = document.getElementById("cfgChallengeProtocol").value;
+    document.getElementById("sha256FallbackField").style.display =
+      e.target.checked && protocol === "hashwx" ? "flex" : "none";
+    document.getElementById("blockAutomatedInteractionsField").style.display =
+      e.target.checked && document.getElementById("cfgDetectAutomatedInteractions").checked
+        ? "flex"
+        : "none";
     if (!e.target.checked) {
       document.getElementById("cfgBlockAutomatedBrowsers").checked = false;
+      document.getElementById("cfgSha256Fallback").checked = false;
+      document.getElementById("cfgDetectAutomatedInteractions").checked = false;
+      document.getElementById("cfgBlockAutomatedInteractions").checked = false;
       const sl = document.getElementById("cfgObfuscationLevel");
       sl.value = 5;
       updateRangeFill(sl);
@@ -973,6 +1042,25 @@ function renderKeyDetail() {
     }
     checkMainDirty();
   });
+  document.getElementById("cfgSha256Fallback")?.addEventListener("change", checkMainDirty);
+  document.getElementById("cfgDetectAutomatedInteractions")?.addEventListener("change", (e) => {
+    document.getElementById("blockAutomatedInteractionsField").style.display =
+      e.target.checked ? "flex" : "none";
+    if (!e.target.checked) {
+      document.getElementById("cfgBlockAutomatedInteractions").checked = false;
+    }
+    checkMainDirty();
+  });
+  document.getElementById("cfgBlockAutomatedInteractions")?.addEventListener("change", checkMainDirty);
+  document.getElementById("cfgBehavior")?.addEventListener("change", (e) => {
+    document.getElementById("requireInteractionField").style.display =
+      e.target.value !== "off" ? "flex" : "none";
+    if (e.target.value === "off") {
+      document.getElementById("cfgRequireInteraction").checked = false;
+    }
+    checkMainDirty();
+  });
+  document.getElementById("cfgRequireInteraction")?.addEventListener("change", checkMainDirty);
   function updateRangeFill(el) {
     const min = +el.min || 0,
       max = +el.max || 10;
@@ -997,6 +1085,10 @@ function renderKeyDetail() {
     document.getElementById("rswTField").style.display = proto === "rsw" ? "flex" : "none";
     document.getElementById("hashwxDField").style.display =
       proto === "hashwx" ? "flex" : "none";
+    document.getElementById("sha256FallbackField").style.display =
+      proto === "hashwx" && document.getElementById("cfgInstrumentation").checked
+        ? "flex"
+        : "none";
     const active = document.getElementById(proto === "rsw" ? "cfgRswT" : "cfgHashwxD");
     if (active) updateRangeFill(active);
     checkMainDirty();
@@ -2289,6 +2381,11 @@ async function saveMainConfig() {
   const instrumentation = document.getElementById("cfgInstrumentation").checked;
   const obfuscationLevel = parseInt(document.getElementById("cfgObfuscationLevel").value, 10);
   const blockAutomatedBrowsers = document.getElementById("cfgBlockAutomatedBrowsers").checked;
+  const sha256Fallback = document.getElementById("cfgSha256Fallback").checked;
+  const detectAutomatedInteractions = document.getElementById("cfgDetectAutomatedInteractions").checked;
+  const blockAutomatedInteractions = document.getElementById("cfgBlockAutomatedInteractions").checked;
+  const behavior = document.getElementById("cfgBehavior").value;
+  const requireInteraction = document.getElementById("cfgRequireInteraction").checked;
   const protocol = document.getElementById("cfgChallengeProtocol").value;
   const rsw = protocol === "rsw";
   const rswT = parseInt(document.getElementById("cfgRswT").value, 10);
@@ -2325,6 +2422,11 @@ async function saveMainConfig() {
     instrumentation,
     obfuscationLevel,
     blockAutomatedBrowsers,
+    sha256Fallback,
+    detectAutomatedInteractions,
+    blockAutomatedInteractions,
+    behavior,
+    requireInteraction,
     rsw,
     rswT,
     protocol,
@@ -2341,6 +2443,11 @@ async function saveMainConfig() {
       instrumentation,
       obfuscationLevel,
       blockAutomatedBrowsers,
+      sha256Fallback,
+      detectAutomatedInteractions,
+      blockAutomatedInteractions,
+      behavior,
+      requireInteraction,
       rsw,
       rswT,
       protocol,

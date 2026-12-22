@@ -1,6 +1,6 @@
 {
   "name": "capjs-core",
-  "version": "0.1.3",
+  "version": "0.1.26",
   "description": "Stateless server-side challenge generator and verifier for Cap, a lightweight, modern open-source CAPTCHA alternative. No storage, no filesystem - bring your own.",
   "keywords": [
     "anti-abuse",
@@ -33,6 +33,13 @@
       "types": "./src/index.d.ts",
       "import": "./src/index.js",
       "default": "./src/index.js"
+    },
+    "./hashwx.wasm": "./src/hashwx.wasm"
+  },
+  "imports": {
+    "#hashwx-load": {
+      "workerd": "./src/hashwx-load.workerd.js",
+      "default": "./src/hashwx-load.js"
     }
   },
   "types": "src/index.d.ts",
@@ -40,16 +47,23 @@
     "src/index.js",
     "src/index.d.ts",
     "src/instrumentation.js",
+    "src/signals.js",
     "src/detect.js",
+    "src/agents.js",
+    "src/behavior.js",
     "src/prng.js",
     "src/crypto.js",
     "src/rsw.js",
     "src/hashwx.js",
     "src/hashwx-wasm.js",
+    "src/hashwx-load.js",
+    "src/hashwx-load.workerd.js",
+    "src/hashwx.wasm",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
+    "build:signals": "bun scripts/build-signals.mjs",
     "test": "bun test",
     "publish:dry": "bun publish --dry-run --access public"
   },

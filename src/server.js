@@ -41,10 +41,17 @@ const keyDefaults = {
   instrumentation: false,
   obfuscationLevel: 3,
   blockAutomatedBrowsers: false,
+  detectAutomatedInteractions: false,
+  blockAutomatedInteractions: false,
+  behavior: "off",
+  behaviorThreshold: null,
+  behaviorStrict: false,
+  requireInteraction: false,
   rsw: false,
   rswT: 75_000,
   protocol: "hashwx",
   hashwxDifficulty: 1_000_000,
+  sha256Fallback: false,
 };
 
 const sumSolutions = (data, startBucket, endBucket) => {
@@ -187,11 +194,18 @@ export const server = new Elysia({
         ...keyDefaults,
         instrumentation: body?.instrumentation ?? false,
         blockAutomatedBrowsers: body?.blockAutomatedBrowsers ?? false,
+        detectAutomatedInteractions: body?.detectAutomatedInteractions ?? false,
+        blockAutomatedInteractions: body?.blockAutomatedInteractions ?? false,
+        behavior: body?.behavior ?? keyDefaults.behavior,
+        behaviorThreshold: body?.behaviorThreshold ?? keyDefaults.behaviorThreshold,
+        behaviorStrict: body?.behaviorStrict ?? keyDefaults.behaviorStrict,
+        requireInteraction: body?.requireInteraction ?? keyDefaults.requireInteraction,
         rsw: body?.rsw ?? keyDefaults.rsw,
         rswT: body?.rswT ?? keyDefaults.rswT,
         protocol: body?.protocol ?? keyDefaults.protocol,
         hashwxDifficulty:
           body?.hashwxDifficulty ?? keyDefaults.hashwxDifficulty,
+        sha256Fallback: body?.sha256Fallback ?? keyDefaults.sha256Fallback,
       };
 
       if (
@@ -232,6 +246,16 @@ export const server = new Elysia({
         name: t.Optional(t.String()),
         instrumentation: t.Optional(t.Boolean()),
         blockAutomatedBrowsers: t.Optional(t.Boolean()),
+        detectAutomatedInteractions: t.Optional(t.Boolean()),
+        blockAutomatedInteractions: t.Optional(t.Boolean()),
+        behavior: t.Optional(
+          t.Union([t.Literal("off"), t.Literal("report"), t.Literal("block")]),
+        ),
+        behaviorThreshold: t.Optional(
+          t.Union([t.Number({ minimum: 0, maximum: 100 }), t.Null()]),
+        ),
+        behaviorStrict: t.Optional(t.Boolean()),
+        requireInteraction: t.Optional(t.Boolean()),
         corsOrigins: t.Optional(t.Array(t.String())),
         rsw: t.Optional(t.Boolean()),
         rswT: t.Optional(t.Number({ minimum: 10000, maximum: 300000 })),
@@ -245,6 +269,7 @@ export const server = new Elysia({
         hashwxDifficulty: t.Optional(
           t.Number({ minimum: 50000, maximum: 5000000 }),
         ),
+        sha256Fallback: t.Optional(t.Boolean()),
       }),
       detail: {
         tags: ["Keys"],
@@ -327,6 +352,12 @@ export const server = new Elysia({
         instrumentation,
         obfuscationLevel,
         blockAutomatedBrowsers,
+        detectAutomatedInteractions,
+        blockAutomatedInteractions,
+        behavior,
+        behaviorThreshold,
+        behaviorStrict,
+        requireInteraction,
         ratelimitMax,
         ratelimitDuration,
         corsOrigins,
@@ -336,6 +367,7 @@ export const server = new Elysia({
         rswT,
         protocol,
         hashwxDifficulty,
+        sha256Fallback,
       } = body;
 
       const config = {
@@ -353,6 +385,23 @@ export const server = new Elysia({
           blockAutomatedBrowsers ??
           existingConfig.blockAutomatedBrowsers ??
           false,
+        detectAutomatedInteractions:
+          detectAutomatedInteractions ??
+          existingConfig.detectAutomatedInteractions ??
+          false,
+        blockAutomatedInteractions:
+          blockAutomatedInteractions ??
+          existingConfig.blockAutomatedInteractions ??
+          false,
+        behavior: behavior ?? existingConfig.behavior ?? "off",
+        behaviorThreshold:
+          behaviorThreshold !== undefined
+            ? behaviorThreshold
+            : (existingConfig.behaviorThreshold ?? null),
+        behaviorStrict:
+          behaviorStrict ?? existingConfig.behaviorStrict ?? false,
+        requireInteraction:
+          requireInteraction ?? existingConfig.requireInteraction ?? false,
         ratelimitMax:
           ratelimitMax !== undefined
             ? ratelimitMax
@@ -383,6 +432,8 @@ export const server = new Elysia({
           hashwxDifficulty ??
           existingConfig.hashwxDifficulty ??
           keyDefaults.hashwxDifficulty,
+        sha256Fallback:
+          sha256Fallback ?? existingConfig.sha256Fallback ?? false,
       };
 
       const currentName = await db.hget(`key:${params.siteKey}`, "name");
@@ -407,6 +458,16 @@ export const server = new Elysia({
         instrumentation: t.Optional(t.Boolean()),
         obfuscationLevel: t.Optional(t.Number({ minimum: 1, maximum: 10 })),
         blockAutomatedBrowsers: t.Optional(t.Boolean()),
+        detectAutomatedInteractions: t.Optional(t.Boolean()),
+        blockAutomatedInteractions: t.Optional(t.Boolean()),
+        behavior: t.Optional(
+          t.Union([t.Literal("off"), t.Literal("report"), t.Literal("block")]),
+        ),
+        behaviorThreshold: t.Optional(
+          t.Union([t.Number({ minimum: 0, maximum: 100 }), t.Null()]),
+        ),
+        behaviorStrict: t.Optional(t.Boolean()),
+        requireInteraction: t.Optional(t.Boolean()),
         ratelimitMax: t.Optional(
           t.Union([t.Number({ minimum: 1, maximum: 10000 }), t.Null()]),
         ),
@@ -428,6 +489,7 @@ export const server = new Elysia({
         hashwxDifficulty: t.Optional(
           t.Number({ minimum: 50000, maximum: 5000000 }),
         ),
+        sha256Fallback: t.Optional(t.Boolean()),
       }),
       detail: {
         tags: ["Keys"],

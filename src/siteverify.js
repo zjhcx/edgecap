@@ -3,47 +3,51 @@ import { Elysia } from "elysia";
 import { db } from "./db.js";
 import { hashSecret, verifySecret } from "./secret-hash.js";
 
-export const siteverifyServer = new Elysia({
-  detail: {
-    tags: ["Challenges"],
-  },
-}).post("/:siteKey?/siteverify", async ({ body, set, params }) => {
-  const sitekeyraw = params.siteKey || false;
-  const { secret, response } = body || {};
-  if (typeof secret !== "string" || typeof response !== "string") {
-    set.status = 400; return { success: false, error: "Missing required parameters" };
+const verify = async ({ body, headers, set, params, request }) => {
+  const hasCapHeaders =
+    headers["x-cap-secret"] !== undefined ||
+    headers["x-cap-token"] !== undefined;
+  const headerMode =
+    typeof body?.secret !== "string" &&
+    typeof body?.response !== "string" &&
+    (hasCapHeaders || request?.method !== "POST");
+  const secret = headerMode ? headers["x-cap-secret"] : body?.secret;
+  const response = headerMode ? headers["x-cap-token"] : body?.response;
+  set.headers["cache-control"] = "no-store";
+
+  const deny = (status, error) => {
+    set.status = headerMode ? 403 : status;
+    return { success: false, error };
+  };
+
+  if (
+    typeof secret !== "string" ||
+    typeof response !== "string" ||
+    !secret ||
+    !response
+  ) {
+    return deny(400, "Missing required parameters");
   }
-  let sitekey = false;
-  if (response.split(":").length !== 3) {
-    set.status = 400;
-    return { success: false, error: "Missing required parameters" };
+
+  const parts = response.split(":");
+  if (parts.length !== 3 || parts.some((part) => !part)) {
+    return deny(400, "Missing required parameters");
   }
-  if (sitekeyraw) {
-    sitekey = sitekeyraw;
-  } else {
-    sitekey = response.split(":")[0];
-  }
-  if (sitekeyraw && response.split(":")[0] !== sitekeyraw) {
-    set.status = 404;
-    return { success: false, error: "Invalid site key or secret" };
-  }
-  if (!secret || !response) {
-    set.status = 400;
-    return { success: false, error: "Missing required parameters" };
+
+  const sitekeyraw = params?.siteKey || false;
+  const sitekey = sitekeyraw || parts[0];
+  if (sitekeyraw && parts[0] !== sitekeyraw) {
+    return deny(404, "Invalid site key or secret");
   }
 
   const secretHash = await db.hget(`key:${sitekey}`, "secretHash");
-
-  if (!secretHash || !secret) {
-    set.status = 404;
-    return { success: false, error: "Invalid site key or secret" };
+  if (!secretHash) {
+    return deny(404, "Invalid site key or secret");
   }
 
   const { valid, legacy } = await verifySecret(secret, secretHash);
-
   if (!valid) {
-    set.status = 403;
-    return { success: false, error: "Invalid site key or secret" };
+    return deny(403, "Invalid site key or secret");
   }
 
   // Upgrade legacy password-KDF hashes to SHA-256
@@ -52,17 +56,60 @@ export const siteverifyServer = new Elysia({
   }
 
   const tokenKey = `token:${response}`;
-  const expires = await db.getdel(tokenKey);
-
-  if (!expires) {
-    set.status = 404;
-    return { success: false, error: "Token not found" };
+  const stored = await db.getdel(tokenKey);
+  if (!stored) {
+    return deny(404, "Token not found");
   }
 
-  if (Number(expires) < Date.now()) {
-    set.status = 403;
-    return { success: false, error: "Token expired" };
+  let record = null;
+  if (typeof stored === "string" && stored[0] === "{") {
+    try {
+      record = JSON.parse(stored);
+    } catch {}
+  }
+  const expires = record ? record.e : stored;
+
+  if (!(Number(expires) >= Date.now())) {
+    return deny(403, "Token expired");
   }
 
-  return { success: true };
-});
+  const expected = headerMode ? headers["x-cap-action"] : body?.action;
+  if (
+    typeof expected === "string" &&
+    expected &&
+    expected !== (record?.ac ?? "")
+  ) {
+    return deny(403, "Action mismatch");
+  }
+
+  const action = record?.ac ? { action: record.ac } : {};
+  if (!(record?.v || record?.f?.length || record?.a)) {
+    return { success: true, ...action };
+  }
+
+  return {
+    success: true,
+    ...action,
+    riskFlags: Array.isArray(record.f) ? record.f : [],
+    ...(record.v && {
+      behavior: {
+        score: record.s ?? null,
+        verdict: record.v,
+        ...(record.a && { agent: record.a }),
+      },
+    }),
+    ...(!record.v && record.a && { agent: record.a }),
+  };
+};
+
+export const siteverifyServer = new Elysia({
+  detail: {
+    tags: ["Challenges"],
+  },
+})
+  .post("/siteverify", verify)
+  .post("/:siteKey/siteverify", verify)
+  .get("/siteverify", verify)
+  .get("/:siteKey/siteverify", verify)
+  .all("/siteverify/*", (ctx) => verify({ ...ctx, body: null }))
+  .all("/:siteKey/siteverify/*", (ctx) => verify({ ...ctx, body: null }));

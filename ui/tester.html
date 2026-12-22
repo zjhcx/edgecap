@@ -69,15 +69,47 @@
       <label for="secretKeyInput">Secret key:</label>
       <input type="password" id="secretKeyInput" placeholder="e.g. sk-eOAdXZvmQecVrvh..." />
 
-      <button id="startButton">Start</button>
+      <label for="modeSelect">Mode:</label>
+      <select id="modeSelect" style="display:block;width:100%;margin-bottom:0.75rem;padding:0.5em;font-size:1rem;box-sizing:border-box;">
+        <option value="floating">Floating mode (button popup)</option>
+        <option value="invisible">Invisible mode (JS API)</option>
+        <option value="inline">Inline widget mode</option>
+      </select>
+
+      <div id="floatingOptions">
+        <label for="floatingPositionSelect">Floating position:</label>
+        <select id="floatingPositionSelect" style="display:block;width:100%;margin-bottom:0.75rem;padding:0.5em;font-size:1rem;box-sizing:border-box;">
+          <option value="top">top</option>
+          <option value="bottom">bottom</option>
+        </select>
+
+        <label for="floatingOffsetInput">Floating offset (px):</label>
+        <input type="number" id="floatingOffsetInput" value="8" min="0" max="64" />
+      </div>
+
+      <label for="actionInput">Action (optional):</label>
+      <input type="text" id="actionInput" placeholder="e.g. login or checkout" />
+
+      <form id="floatingForm" style="position:relative;margin-bottom:0.75rem;">
+        <div id="widgetContainer"></div>
+        <button id="startButton" type="submit">Start</button>
+      </form>
 
       <pre class="logs">No logs</pre>
     </main>
 
-    <script src="https://unpkg.com/@cap.js/widget@latest/cap.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@cap.js/widget@0.1.69/cap.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@cap.js/widget@0.1.69/cap-floating.min.js"></script>
     <script>
       const keyIdInput = document.getElementById("keyIdInput");
       const secretKeyInput = document.getElementById("secretKeyInput");
+      const modeSelect = document.getElementById("modeSelect");
+      const floatingOptions = document.getElementById("floatingOptions");
+      const floatingPositionSelect = document.getElementById("floatingPositionSelect");
+      const floatingOffsetInput = document.getElementById("floatingOffsetInput");
+      const actionInput = document.getElementById("actionInput");
+      const floatingForm = document.getElementById("floatingForm");
+      const widgetContainer = document.getElementById("widgetContainer");
       const startButton = document.getElementById("startButton");
       const logsElement = document.querySelector(".logs");
       let cap = null;
@@ -87,55 +119,111 @@
         logsElement.scrollTop = logsElement.scrollHeight;
       };
 
-      async function validateToken(keyId, secretKey, token) {
+      const syncModeUI = () => {
+        const mode = modeSelect.value;
+        floatingOptions.style.display = mode === "floating" ? "block" : "none";
+        widgetContainer.innerHTML = "";
+        startButton.removeAttribute("data-cap-floating");
+        startButton.removeAttribute("data-cap-floating-position");
+        startButton.removeAttribute("data-cap-floating-offset");
+        startButton.removeAttribute("data-cap-token");
+        startButton.removeAttribute("data-cap-progress");
+      };
+
+      modeSelect.addEventListener("change", syncModeUI);
+      syncModeUI();
+
+      async function validateToken(keyId, secretKey, token, action) {
         log(`\nValidating token...`);
+        const payload = { secret: secretKey, response: token };
+        if (action) payload.action = action;
         const response = await fetch(`/${keyId}/siteverify`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ secret: secretKey, response: token }),
+          body: JSON.stringify(payload),
         });
-        const { success } = await response.json();
+        const data = await response.json();
         log(`Token: ${token}`);
-        log(`Siteverify response: ${success}`);
+        log(`Siteverify response (${response.status}): ${JSON.stringify(data)}`);
       }
 
-      const handleStart = async () => {
+      floatingForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
         const keyId = keyIdInput.value.trim();
         const secretKey = secretKeyInput.value.trim();
+        const mode = modeSelect.value;
+        const action = actionInput.value.trim();
 
         if (!keyId || !secretKey) {
           logsElement.textContent = "Error: Key ID and Secret Key are required.";
           return;
         }
 
-        logsElement.textContent = `Requesting challenge for Key ID: ${keyId}...\n`;
+        if (mode === "floating") {
+          const token = startButton.getAttribute("data-cap-token");
+          if (token) {
+            startButton.removeAttribute("data-cap-token");
+            startButton.removeAttribute("data-cap-progress");
+            await validateToken(keyId, secretKey, token, action);
+            startButton.disabled = false;
+            return;
+          }
+          logsElement.textContent = `Initializing floating mode for Key ID: ${keyId}...\n`;
+          widgetContainer.innerHTML = "";
+          const widget = document.createElement("cap-widget");
+          widget.id = "floatingCapWidget";
+          widget.setAttribute("data-cap-api-endpoint", `/${keyId}/`);
+          if (action) widget.setAttribute("data-cap-action", action);
+          widget.addEventListener("progress", (ev) => log(`Solving... ${ev.detail.progress}%`));
+          widget.addEventListener("error", (ev) => {
+            log(`ERROR: ${ev.detail.message || ev.detail.error}`);
+            startButton.disabled = false;
+          });
+          widgetContainer.appendChild(widget);
+
+          startButton.setAttribute("data-cap-floating", "#floatingCapWidget");
+          startButton.setAttribute("data-cap-floating-position", floatingPositionSelect.value);
+          startButton.setAttribute("data-cap-floating-offset", floatingOffsetInput.value || "8");
+          log("Click Start again to trigger the floating widget.");
+          return;
+        }
+
+        logsElement.textContent = `Requesting challenge for Key ID: ${keyId} (${mode})...\n`;
         startButton.disabled = true;
         const startTime = Date.now();
 
         cap?.widget?.remove();
-        cap = new Cap({ apiEndpoint: `/${keyId}/` });
-        cap.widget.style.display = "block";
+        widgetContainer.innerHTML = "";
 
-        cap.addEventListener("progress", (e) => log(`Solving... ${e.detail.progress}%`));
-        cap.addEventListener("error", (e) => log(`ERROR: ${e.detail.message || e.detail.error}`));
+        if (mode === "inline") {
+          const widget = document.createElement("cap-widget");
+          widget.setAttribute("data-cap-api-endpoint", `/${keyId}/`);
+          if (action) widget.setAttribute("data-cap-action", action);
+          widgetContainer.appendChild(widget);
+          cap = new Cap({ apiEndpoint: `/${keyId}/`, ...(action ? { action } : {}) }, widget);
+        } else {
+          cap = new Cap({ apiEndpoint: `/${keyId}/`, ...(action ? { action } : {}) });
+          if (cap.widget) cap.widget.style.display = "block";
+        }
+
+        cap.addEventListener("progress", (ev) => log(`Solving... ${ev.detail.progress}%`));
+        cap.addEventListener("error", (ev) => log(`ERROR: ${ev.detail.message || ev.detail.error}`));
 
         try {
-          const result = await cap.solve();
+          const result = await cap.solve(action ? { action } : undefined);
           log(`Solved in ${Date.now() - startTime}ms`);
           if (!result || !result.token) {
             log(`Solve returned no token (instrumentation may have failed)`);
             return;
           }
-          await validateToken(keyId, secretKey, result.token);
+          await validateToken(keyId, secretKey, result.token, action);
         } catch (err) {
           log(`Error during solve: ${err}`);
         } finally {
           startButton.disabled = false;
-          if (cap.widget) cap.widget.style.display = "none";
+          if (mode !== "inline" && cap?.widget) cap.widget.style.display = "none";
         }
-      };
-
-      startButton.addEventListener("click", handleStart);
+      });
     </script>
   </body>
 </html>
