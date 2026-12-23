@@ -40,12 +40,15 @@ export const auth = new Elysia({
     const hashedToken = await Bun.password.hash(session_token);
     const ttlSeconds = Math.ceil((expires - Date.now()) / 1000);
 
-    await db.set(
-      `session:${hashedToken}`,
-      JSON.stringify({ created, expires }),
-    );
-    await db.expire(`session:${hashedToken}`, ttlSeconds);
-    await db.sadd("sessions", hashedToken);
+    await Promise.all([
+      db.set(
+        `session:${hashedToken}`,
+        JSON.stringify({ created, expires }),
+        "EX",
+        String(ttlSeconds),
+      ),
+      db.sadd("sessions", hashedToken),
+    ]);
 
     cookie.cap_authed.set({
       value: "yes",
@@ -131,8 +134,7 @@ export const authBeforeHandle = async (ctx) => {
   const session = JSON.parse(sessionData);
 
   if (session.expires <= Date.now()) {
-    await db.del(`session:${hash}`);
-    await db.srem("sessions", hash);
+    await Promise.all([db.del(`session:${hash}`), db.srem("sessions", hash)]);
     set.status = 401;
     return {
       success: false,

@@ -24,9 +24,10 @@ const ipinfoCache = new Map();
 const IPINFO_CACHE_TTL = 3600000;
 const IPINFO_CACHE_MAX = 10000;
 
-export async function loadIPDB() {
+export async function loadIPDB(rawSettings) {
   try {
-    const raw = await db.get("settings:ipdb");
+    const raw =
+      rawSettings !== undefined ? rawSettings : await db.get("settings:ipdb");
     ipdbSettings = raw ? JSON.parse(raw) : null;
   } catch {
     ipdbSettings = null;

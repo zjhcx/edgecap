@@ -77,13 +77,60 @@ export function setFiltering(settings) {
   _filtering = settings;
 }
 
+const NON_SITE_PREFIXES = new Set([
+  "auth",
+  "server",
+  "siteverify",
+  "health",
+  "share",
+  "assets",
+  "public",
+  "swagger",
+]);
+
+// Per-request caches: avoid duplicate DB lookups within one invocation without
+// introducing cross-request staleness.
+export const requestKeyCache = new WeakMap();
+
+export async function loadAllSettings() {
+  const [rawHeaders, rawRatelimit, rawCors, rawFiltering, rawIpdb] =
+    await db.mget(
+      "settings:headers",
+      "settings:ratelimit",
+      "settings:cors",
+      "settings:filtering",
+      "settings:ipdb",
+    );
+  _headers = rawHeaders
+    ? JSON.parse(rawHeaders)
+    : { ipHeader: "", countryHeader: "", asnHeader: "" };
+  _ratelimit = rawRatelimit
+    ? JSON.parse(rawRatelimit)
+    : { max: 30, duration: 5000 };
+  _corsDefault = rawCors ? JSON.parse(rawCors) : corsDefaultFromEnv();
+  _filtering = rawFiltering
+    ? JSON.parse(rawFiltering)
+    : { blockNonBrowserUA: false, requiredHeaders: [] };
+  return rawIpdb ?? null;
+}
+
 export async function checkCorsOrigin(request) {
+  const from = request.headers.get("Origin");
+  if (!from) return true;
+
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const siteKey = parts[0];
-  if (!siteKey) return true;
+  if (!siteKey || NON_SITE_PREFIXES.has(siteKey)) return true;
 
   let origins = getCorsDefault().origins ?? null;
-  const configStr = await db.hget(`key:${siteKey}`, "config");
+  const [configStr, jwtSecret] = await db.hmget(`key:${siteKey}`, [
+    "config",
+    "jwtSecret",
+  ]);
+  requestKeyCache.set(request, {
+    siteKey,
+    fields: { config: configStr ?? null, jwtSecret: jwtSecret ?? null },
+  });
   if (configStr) {
     const config = JSON.parse(configStr);
     if (config.corsOrigins?.length) origins = config.corsOrigins;
@@ -91,7 +138,6 @@ export async function checkCorsOrigin(request) {
 
   if (!origins?.length) return true;
 
-  const from = request.headers.get("Origin") || "";
   if (origins.includes(from)) return true;
 
   try {
