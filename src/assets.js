@@ -11,8 +11,21 @@ if (
   );
 }
 
+let lastFreshCheckAt = 0;
+const FRESH_CHECK_TTL_MS = 60_000;
+
 export const updateCache = async () => {
   if (process.env.ENABLE_ASSETS_SERVER !== "true") return;
+
+  const WIDGET_VERSION = process.env.WIDGET_VERSION || "0.1.69";
+  const WASM_VERSION = process.env.WASM_VERSION || "0.0.8";
+  const currentTime = Date.now();
+  if (
+    lastFreshCheckAt &&
+    currentTime - lastFreshCheckAt < FRESH_CHECK_TTL_MS
+  ) {
+    return;
+  }
 
   let cacheConfig = {};
   try {
@@ -20,19 +33,18 @@ export const updateCache = async () => {
   } catch {}
 
   const lastUpdate = cacheConfig.lastUpdate || 0;
-  const currentTime = Date.now();
   const updateInterval = 1000 * 60 * 60 * 24; // 1 day
   const intervalExceeded = currentTime - lastUpdate > updateInterval;
-
-  const WIDGET_VERSION = process.env.WIDGET_VERSION || "0.1.69";
-  const WASM_VERSION = process.env.WASM_VERSION || "0.0.8";
 
   if (!cacheConfig.versions) cacheConfig.versions = {};
   const versionsChanged =
     cacheConfig.versions.widget !== WIDGET_VERSION ||
     cacheConfig.versions.wasm !== WASM_VERSION;
 
-  if (!intervalExceeded && !versionsChanged) return;
+  if (!intervalExceeded && !versionsChanged) {
+    lastFreshCheckAt = currentTime;
+    return;
+  }
 
   const CACHE_HOST = process.env.CACHE_HOST || "https://cdn.jsdelivr.net";
 
@@ -88,6 +100,7 @@ export const updateCache = async () => {
     ]);
     // Publish freshness only after all resource writes succeeded.
     await db.set("asset:cache-config", JSON.stringify(cacheConfig));
+    lastFreshCheckAt = currentTime;
   } catch (e) {
     console.error("📦 [asset server] failed to update assets cache:", e);
   }

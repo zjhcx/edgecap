@@ -10,7 +10,12 @@ import { db } from "./db.js";
 import { isLoaded as ipdbIsLoaded, lookup as ipLookup } from "./ipdb.js";
 import valkeyRateLimit from "./ratelimit.js";
 import { ensureRswKeypair, getRswKeypair } from "./rsw-store.js";
-import { getFiltering, getHeaders, getRatelimit } from "./settings-cache.js";
+import {
+  getFiltering,
+  getHeaders,
+  getRatelimit,
+  requestKeyCache,
+} from "./settings-cache.js";
 
 const DEFAULT_RSW_T = 75_000;
 const MIN_RSW_T = 10_000;
@@ -166,14 +171,16 @@ async function loadBlockRules(siteKey) {
 // Kept for upstream route imports. Shared state is read directly from Neon.
 export function invalidateBlockCache() {}
 
-async function getKeyFields(siteKey) {
-
+async function getKeyFields(siteKey, request) {
+  const cached = request && requestKeyCache.get(request);
+  if (cached && cached.siteKey === siteKey) return cached.fields;
 
   const [config, jwtSecret] = await db.hmget(`key:${siteKey}`, [
     "config",
     "jwtSecret",
   ]);
   const fields = { config: config ?? null, jwtSecret: jwtSecret ?? null };
+  if (request) requestKeyCache.set(request, { siteKey, fields });
   return fields;
 }
 
@@ -225,9 +232,9 @@ export const capServer = new Elysia({
     valkeyRateLimit({
       max: 30,
       duration: 5_000,
-      getLimits: async (params) => {
+      getLimits: async (params, request) => {
         if (params?.siteKey) {
-          const { config: configStr } = await getKeyFields(params.siteKey);
+          const { config: configStr } = await getKeyFields(params.siteKey, request);
           if (configStr) {
             try {
               const config = JSON.parse(configStr);
@@ -266,7 +273,7 @@ export const capServer = new Elysia({
   .post(
     "/:siteKey/challenge",
     async ({ set, params, query, request, server: srv }) => {
-      const fields = await getKeyFields(params.siteKey);
+      const fields = await getKeyFields(params.siteKey, request);
 
       if (!fields.config) {
         set.status = 404;
@@ -505,7 +512,7 @@ export const capServer = new Elysia({
     },
   )
 
-  .post("/:siteKey/redeem", async ({ body, set, params }) => {
+  .post("/:siteKey/redeem", async ({ body, set, params, request }) => {
     const bucket = hourlyBucket();
     const failAndTrack = (status, response) => {
       set.status = status;
@@ -532,7 +539,7 @@ export const capServer = new Elysia({
       }
     })();
 
-    const { jwtSecret } = await getKeyFields(params.siteKey);
+    const { jwtSecret } = await getKeyFields(params.siteKey, request);
     if (!jwtSecret) {
       set.status = 404;
       return { error: "Invalid site key" };

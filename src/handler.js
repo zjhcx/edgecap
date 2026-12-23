@@ -1,6 +1,5 @@
 import { app } from './index.js';
-import { loadHeaders, loadRatelimit, loadCorsDefault, loadFiltering, checkCorsOrigin, corsDecisions } from './settings-cache.js';
-import { loadRswKeypair } from './rsw-store.js';
+import { loadAllSettings, checkCorsOrigin, corsDecisions } from './settings-cache.js';
 import { loadIPDB } from './ipdb.js';
 import { updateCache } from './assets.js';
 import { cleanupExpired } from './db.js';
@@ -11,14 +10,25 @@ let lastCleanup = 0;
 
 export async function handle(request) {
   const path = new URL(request.url).pathname;
-  // Liveness and the login HTML must not depend on a database connection.
-  const needsStorage = path !== '/' && path !== '/health/live' && !path.startsWith('/public/');
+  const isAssets = path === '/assets' || path.startsWith('/assets/');
+  // Liveness, login HTML, and health readiness checks must not preload settings.
+  const needsSettings =
+    path !== '/' &&
+    path !== '/health' &&
+    path !== '/health/live' &&
+    !path.startsWith('/public/') &&
+    !isAssets;
   try {
-    if (needsStorage) {
-      await Promise.all([loadHeaders(), loadRatelimit(), loadCorsDefault(), loadFiltering()]);
-      corsDecisions.set(request, path.startsWith("/assets/") || await checkCorsOrigin(request));
-      await Promise.all([loadRswKeypair(), loadIPDB()]);
-      if (path.startsWith('/assets/')) await updateCache();
+    if (isAssets) {
+      corsDecisions.set(request, true);
+      await updateCache();
+    } else if (needsSettings) {
+      const rawIpdb = await loadAllSettings();
+      const [corsAllowed] = await Promise.all([
+        checkCorsOrigin(request),
+        loadIPDB(rawIpdb),
+      ]);
+      corsDecisions.set(request, corsAllowed);
       if (Date.now() - lastCleanup > 60000) {
         lastCleanup = Date.now();
         maintenance(cleanupExpired());

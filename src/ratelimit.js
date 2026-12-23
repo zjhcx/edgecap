@@ -68,7 +68,7 @@ export default function valkeyRateLimit({
       let duration = defaultDuration;
 
       if (getLimits) {
-        const limits = await getLimits(params);
+        const limits = await getLimits(params, request);
         if (limits) {
           max = limits.max;
           duration = limits.duration;

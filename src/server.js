@@ -17,7 +17,7 @@ import {
   getDownloadProgress,
   getStatus as getIPDBStatus,
 } from "./ipdb.js";
-import { ensureRswKeypair, getRswStatus } from "./rsw-store.js";
+import { ensureRswKeypair, getRswStatus, loadRswKeypair } from "./rsw-store.js";
 import { hashSecret } from "./secret-hash.js";
 import {
   invalidateCorsCache,
@@ -1113,7 +1113,10 @@ export const server = new Elysia({
     },
     { detail: { tags: ["Settings"] } },
   )
-  .get("/settings/rsw", () => getRswStatus(), {
+  .get("/settings/rsw", async () => {
+    await loadRswKeypair();
+    return getRswStatus();
+  }, {
     detail: { tags: ["Settings"] },
   })
   .post(

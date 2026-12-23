@@ -45,18 +45,20 @@ export async function listShares(siteKey) {
   const ids = await db.smembers(`shares:${siteKey}`);
   const shares = [];
   const stale = [];
-  for (const id of ids) {
-    const fields = await db.hmget(`share:${id}`, [
-      "name",
-      "created",
-      "expires",
-    ]);
+  const results = await Promise.all(
+    ids.map(async (id) => ({
+      id,
+      fields: await db.hmget(`share:${id}`, ["name", "created", "expires"]),
+    })),
+  );
+  const now = Date.now();
+  for (const { id, fields } of results) {
     if (!fields?.[1]) {
       stale.push(id);
       continue;
     }
     const expires = Number(fields[2]);
-    if (expires && expires <= Date.now()) {
+    if (expires && expires <= now) {
       stale.push(id);
       continue;
     }
